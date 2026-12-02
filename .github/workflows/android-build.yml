@@ -1,0 +1,57 @@
+# Reusable CI build for Android apps: assemble a debug APK, lint and run unit tests.
+# Call it from an app repo with `uses: seb5594/android-workflows/.github/workflows/android-build.yml@main`.
+name: Android build (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: Temurin JDK version to build with.
+        type: string
+        default: "21"
+      gradle-tasks:
+        description: Gradle tasks to run.
+        type: string
+        default: "assembleDebug lintDebug testDebugUnitTest"
+      checkout-submodules:
+        description: Whether to check out git submodules (e.g. a shared fixtures repo).
+        type: string
+        default: "false"
+      artifact-name:
+        description: Name of the uploaded APK artifact.
+        type: string
+        default: "app-debug-apk"
+      apk-glob:
+        description: Glob matching the APK(s) to upload.
+        type: string
+        default: "**/build/outputs/apk/debug/*.apk"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the caller repository
+        uses: actions/checkout@v4
+        with:
+          submodules: ${{ inputs.checkout-submodules }}
+
+      - name: Set up JDK ${{ inputs.java-version }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+          cache: gradle
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Build
+        run: ./gradlew ${{ inputs.gradle-tasks }} --stacktrace
+
+      - name: Upload the debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.apk-glob }}
+          if-no-files-found: warn

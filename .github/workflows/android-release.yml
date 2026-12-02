@@ -1,0 +1,85 @@
+# Reusable release build for Android apps: produce a signed AAB (and APK) from a keystore
+# kept in the caller's secrets, upload them as artifacts and attach them to a tag's release.
+#
+# The caller's app module reads the signing config from Gradle properties:
+#   RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD
+name: Android release (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        type: string
+        default: "21"
+      gradle-tasks:
+        description: Gradle tasks that build the signed artifacts.
+        type: string
+        default: "bundleRelease assembleRelease"
+      aab-glob:
+        type: string
+        default: "**/build/outputs/bundle/release/*.aab"
+      apk-glob:
+        type: string
+        default: "**/build/outputs/apk/release/*.apk"
+      create-release:
+        description: Attach the artifacts to a GitHub release when the run is for a tag.
+        type: string
+        default: "true"
+    secrets:
+      keystore-base64:
+        description: The release keystore, base64-encoded.
+        required: true
+      keystore-password:
+        required: true
+      key-alias:
+        required: true
+      key-password:
+        required: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the caller repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ inputs.java-version }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+          cache: gradle
+
+      - name: Restore the signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.keystore-base64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Build signed artifacts
+        run: >-
+          ./gradlew ${{ inputs.gradle-tasks }} --stacktrace
+          -PRELEASE_STORE_FILE="$RUNNER_TEMP/release.jks"
+          -PRELEASE_STORE_PASSWORD="${{ secrets.keystore-password }}"
+          -PRELEASE_KEY_ALIAS="${{ secrets.key-alias }}"
+          -PRELEASE_KEY_PASSWORD="${{ secrets.key-password }}"
+
+      - name: Upload the signed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: |
+            ${{ inputs.aab-glob }}
+            ${{ inputs.apk-glob }}
+          if-no-files-found: error
+
+      - name: Attach the artifacts to the tag's release
+        if: ${{ inputs.create-release == 'true' && startsWith(github.ref, 'refs/tags/') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ inputs.aab-glob }}
+            ${{ inputs.apk-glob }}
