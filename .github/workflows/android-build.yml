@@ -26,6 +26,11 @@ on:
         type: string
         default: "**/build/outputs/apk/debug/*.apk"
 
+# Cancel an in-flight run of the same caller workflow+ref, so rapid pushes don't stack up minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
